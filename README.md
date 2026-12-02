@@ -40,7 +40,9 @@ It checks the archive's SHA-256, compiles v6.6.0 in a scratch directory, and
 links local stubs for the 3GP container interfaces. The archive and compiled
 programs are outside the distributed crate. The archive carries no explicit
 redistribution license for the [original v6.6.0 implementation][origin].
-ETSI added its [software copyright clause][software-copyright] in 2011.
+The [V19.0.0 download][reference-release-19] contains the same inner source
+archive byte for byte. ETSI added its [software copyright clause][software-copyright]
+in 2011.
 
 ```sh
 bash reference/build-amr-wbplus.sh /path/to/ts_126304v180000p0.zip /path/to/new-oracle-directory
@@ -60,5 +62,6 @@ sample rate, and decoder output options.
 [ragot]: https://savoirs.usherbrooke.ca/bitstream/handle/11143/1776/ragot_stephane_PhD_2003.pdf#page=186
 [reference-guide]: https://www.etsi.org/deliver/etsi_ts/126300_126399/126304/18.00.00_60/ts_126304v180000p.pdf
 [reference-archive]: https://www.etsi.org/deliver/etsi_ts/126300_126399/126304/18.00.00_60/ts_126304v180000p0.zip
+[reference-release-19]: https://www.etsi.org/deliver/etsi_ts/126300_126399/126304/19.00.00_60/ts_126304v190000p0.zip
 [origin]: https://www.etsi.org/deliver/etsi_ts/126300_126399/126304/06.06.00_60/ts_126304v060600p.pdf#page=2
 [software-copyright]: https://portal.etsi.org/directives/29_directives_jan_2012.pdf#page=37
