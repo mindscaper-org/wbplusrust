@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+pub mod avq;
 pub mod bitstream;
+pub mod codebook;
 pub mod core;
 pub mod innovation;
 pub mod lattice;
