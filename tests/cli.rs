@@ -6,8 +6,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn create(case: &str) -> Self {
-        let path =
-            std::env::temp_dir().join(format!("wbplusrust-{}-{case}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("wbplusrust-{}-{case}", std::process::id()));
         fs::create_dir(&path).unwrap();
         Self(path)
     }
@@ -113,4 +112,70 @@ fn preserves_an_existing_destination_and_removes_a_failed_conversion() {
         .unwrap();
     assert!(!output.status.success());
     assert_eq!(fs::read(scratch.0.join("prior.wb+")).unwrap(), [7, 8, 9]);
+}
+
+#[test]
+fn decodes_the_nominal_core_to_a_mono_wave_file() {
+    let scratch = Scratch::create("core-wave");
+    let mut bytes = frame();
+    for packet in bytes.chunks_exact_mut(28) {
+        packet[8] = 0xc0;
+    }
+    fs::write(scratch.0.join("source.wb+"), bytes).unwrap();
+    let output = scratch
+        .cli()
+        .args(["decode-core", "transport", "source.wb+", "core.wav"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let wav = fs::read(scratch.0.join("core.wav")).unwrap();
+    assert_eq!(&wav[..12], b"RIFF$\x08\0\0WAVE");
+    assert_eq!(&wav[22..28], b"\x01\0\0\x32\0\0");
+    assert_eq!(wav.len(), 44 + 1024 * 2);
+    assert!(wav[44..].iter().any(|&byte| byte != 0));
+}
+
+#[test]
+fn decodes_bounded_mono_raw_pcm_in_either_layout() {
+    let scratch = Scratch::create("core-pcm");
+    let mut transport = frame();
+    for packet in transport.chunks_exact_mut(28) {
+        packet[8] = 0xc0;
+    }
+    let storage: Vec<_> = transport
+        .chunks_exact(28)
+        .enumerate()
+        .flat_map(|(slot, packet)| if slot == 0 { packet } else { &packet[2..] })
+        .copied()
+        .collect();
+    for (name, bytes) in [("transport.wb+", transport), ("storage.wb+", storage)] {
+        fs::write(scratch.0.join(name), bytes).unwrap();
+        let output = scratch
+            .cli()
+            .args(["decode-core-pcm", name, "limited.pcm", "4095"])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(!scratch.0.join("limited.pcm").exists());
+        let target = format!("{name}.pcm");
+        let output = scratch
+            .cli()
+            .args(["decode-core-pcm", name, &target, "4096"])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(fs::metadata(scratch.0.join(&target)).unwrap().len(), 4096);
+    }
+    assert_eq!(
+        fs::read(scratch.0.join("transport.wb+.pcm")).unwrap(),
+        fs::read(scratch.0.join("storage.wb+.pcm")).unwrap()
+    );
 }

@@ -6,8 +6,8 @@ use std::{collections::BTreeSet, sync::OnceLock};
 
 use crate::lattice::{DIMENSIONS, Point, contains, nearest};
 
-// Absolute leaders from Ragot, « Quantification algébrique multi-débit… »,
-// Table 4.3. Q2 is the first 256 points of Q3. The other book is disjoint.
+// Absolute leaders from Stéphane Ragot’s 2003 thesis, Table 4.3.
+// Q2 is the first 256 points of Q3. Q4 is disjoint.
 const Q3: [Point; 9] = [
     [1; 8],
     [2, 2, 0, 0, 0, 0, 0, 0],
@@ -94,7 +94,9 @@ pub fn decode(book: u8, rank: u16, coordinates: [u16; DIMENSIONS]) -> Option<Poi
     let mut cell = y;
     cell[0] -= 2;
     let center = nearest(cell.map(|value| value as f32 / scale as f32))?;
-    Some(std::array::from_fn(|i| scale * (point[i] - center[i]) + y[i]))
+    Some(std::array::from_fn(|i| {
+        scale * (point[i] - center[i]) + y[i]
+    }))
 }
 
 fn signed_leaders(absolute: &[Point]) -> Vec<Leader> {
@@ -104,7 +106,11 @@ fn signed_leaders(absolute: &[Point]) -> Vec<Leader> {
         let mut signed = BTreeSet::new();
         for signs in 0..(1 << DIMENSIONS) {
             let mut point: Point = std::array::from_fn(|index| {
-                if signs & (1 << index) == 0 { magnitudes[index] } else { -magnitudes[index] }
+                if signs & (1 << index) == 0 {
+                    magnitudes[index]
+                } else {
+                    -magnitudes[index]
+                }
             });
             if contains(&point) {
                 point.sort_unstable_by(|a, b| b.cmp(a));
@@ -113,7 +119,9 @@ fn signed_leaders(absolute: &[Point]) -> Vec<Leader> {
         }
         for mut point in signed.into_iter().rev() {
             // Rank symbols by the order of the signed absolute-leader entries.
-            point.sort_unstable_by_key(|&value| (std::cmp::Reverse(value.abs()), std::cmp::Reverse(value)));
+            point.sort_unstable_by_key(|&value| {
+                (std::cmp::Reverse(value.abs()), std::cmp::Reverse(value))
+            });
             let mut values = [0; DIMENSIONS];
             let mut counts = [0; DIMENSIONS];
             let mut slot = 0;
@@ -125,7 +133,11 @@ fn signed_leaders(absolute: &[Point]) -> Vec<Leader> {
                 }
                 counts[slot] += 1;
             }
-            leaders.push(Leader { start: offset as u16, values, counts });
+            leaders.push(Leader {
+                start: offset as u16,
+                values,
+                counts,
+            });
             offset += permutations(&counts, DIMENSIONS);
         }
     }
@@ -133,7 +145,10 @@ fn signed_leaders(absolute: &[Point]) -> Vec<Leader> {
 }
 
 fn permutations(counts: &[u8; DIMENSIONS], remaining: usize) -> u32 {
-    let denominator: u32 = counts.iter().map(|&count| FACTORIAL[usize::from(count)]).product();
+    let denominator: u32 = counts
+        .iter()
+        .map(|&count| FACTORIAL[usize::from(count)])
+        .product();
     FACTORIAL[remaining] / denominator
 }
 

@@ -1,12 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-use wbplusrust::{avq, bitstream::{Layout, UnitReader}, core::{self, Block}};
+use wbplusrust::{
+    avq,
+    bitstream::{Layout, UnitReader},
+    core::{self, Block},
+};
 
-fn assert_spectrum(fields: &[(&str, usize, usize)], mode: u8, expected: &[[i32; 8]]) {
-    let mut storage = [0; 2 + 4 * 26];
-    storage[..2].copy_from_slice(&[16, 8]);
+fn spectrum(
+    fields: &[(&str, usize, usize)],
+    mode: u8,
+    frame_type: u8,
+    packet_size: usize,
+) -> Vec<[i32; 8]> {
+    let mut storage = vec![0; 2 + 4 * packet_size];
+    storage[..2].copy_from_slice(&[frame_type, 8]);
     for (packet, &(hex, start, length)) in fields.iter().enumerate() {
-        let payload = &mut storage[2 + packet * 26..];
+        let payload = &mut storage[2 + packet * packet_size..];
         payload[0] = mode << 6;
         let mut offset = start;
         for (index, digit) in hex.chars().enumerate() {
@@ -19,12 +28,25 @@ fn assert_spectrum(fields: &[(&str, usize, usize)], mode: u8, expected: &[[i32; 
         }
         assert_eq!(offset, start + length);
     }
-    let unit = UnitReader::new(storage.as_slice(), Layout::Storage).read_unit().unwrap().unwrap();
+    let unit = UnitReader::new(storage.as_slice(), Layout::Storage)
+        .read_unit()
+        .unwrap()
+        .unwrap();
     let blocks = core::parse(&unit).unwrap().unwrap();
-    let Block::Tcx(first) = &blocks[0] else { panic!("expected a TCX block") };
-    let decoded = avq::decode(first).unwrap();
+    let Block::Tcx(first) = &blocks[0] else {
+        panic!("expected a TCX block")
+    };
+    avq::decode(first).unwrap()
+}
+
+fn assert_spectrum(fields: &[(&str, usize, usize)], mode: u8, expected: &[[i32; 8]]) {
+    let decoded = spectrum(fields, mode, 16, 26);
     assert_eq!(&decoded[..expected.len()], expected);
-    assert!(decoded[expected.len()..].iter().all(|point| *point == [0; 8]));
+    assert!(
+        decoded[expected.len()..]
+            .iter()
+            .all(|point| *point == [0; 8])
+    );
 }
 
 #[test]
@@ -88,4 +110,27 @@ fn rejoins_four_tracks_without_changing_frequency_order() {
             [1; 8],
         ],
     );
+}
+
+#[test]
+fn combines_fractional_overflow_after_the_whole_nibbles() {
+    let points = spectrum(
+        &[
+            (
+                "7f79396712e25d844b07b857af087c2904f0aa717de4386cc7763c4e4140f70000000aebffdffffdffbff",
+                28,
+                340,
+            ),
+            (
+                "bf419a612b88a0cf90db9c132442b85db0ec8e10521dcece41bb50f7f77f00000000aefefffefffeff3",
+                38,
+                330,
+            ),
+        ],
+        2,
+        21,
+        48,
+    );
+    assert_eq!(&points[10..13], &[[-1; 8]; 3]);
+    assert!(points[13..].iter().all(|point| *point == [0; 8]));
 }

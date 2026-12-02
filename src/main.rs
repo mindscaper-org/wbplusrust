@@ -13,10 +13,14 @@ use std::{
 use wbplusrust::{
     bitstream::{self, CLOCK_HZ, Layout, StreamInfo, UnitReader},
     core::{self, Block},
+    low_band,
     spectrum::FrameLength,
 };
 
-const USAGE: &str = "Usage: wbplusrust inspect <transport|storage> <input>\n       wbplusrust repack <from-layout> <to-layout> <input> <output>";
+mod core_pcm;
+mod wave;
+
+const USAGE: &str = "Usage: wbplusrust inspect <transport|storage> <input>\n       wbplusrust repack <from-layout> <to-layout> <input> <output>\n       wbplusrust decode-core <transport|storage> <input> <wave-output>\n       wbplusrust decode-core-pcm <input> <pcm-output> <maximum-bytes>";
 
 fn main() -> ExitCode {
     match run() {
@@ -43,6 +47,16 @@ fn run() -> Result<(), Box<dyn Error>> {
                 parse_layout(to)?,
             )?;
             print_summary(&info);
+        }
+        [command, layout, input, output] if command == "decode-core" => {
+            decode_core(Path::new(input), parse_layout(layout)?, Path::new(output))?;
+        }
+        [command, input, output, maximum] if command == "decode-core-pcm" => {
+            let maximum = maximum.to_str().ok_or(USAGE)?.parse()?;
+            let input = open_input(Path::new(input))?;
+            with_output(Path::new(output), |writer| {
+                core_pcm::decode(input, writer, maximum)
+            })?;
         }
         _ => return Err(USAGE.into()),
     }
@@ -95,14 +109,36 @@ fn repack(
     to: Layout,
 ) -> Result<StreamInfo, Box<dyn Error>> {
     let input = open_input(input)?;
+    with_output(output, |writer| {
+        Ok(bitstream::convert(input, from, writer, to)?)
+    })
+}
+
+fn decode_core(input: &Path, layout: Layout, output: &Path) -> Result<(), Box<dyn Error>> {
+    let mut reader = UnitReader::new(open_input(input)?, layout);
+    let mut decoder = low_band::Decoder::default();
+    with_output(output, |output| {
+        let mut writer = wave::Writer::new(output, low_band::SAMPLE_RATE)?;
+        while let Some(unit) = reader.read_unit()? {
+            writer.write_samples(decoder.decode(&unit)?)?;
+        }
+        writer.finish()?;
+        Ok(())
+    })
+}
+
+fn with_output<T>(
+    path: &Path,
+    run: impl FnOnce(&mut BufWriter<File>) -> Result<T, Box<dyn Error>>,
+) -> Result<T, Box<dyn Error>> {
     let file = OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(output)
-        .map_err(|error| format!("{}: {error}", output.display()))?;
+        .open(path)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
     let mut writer = BufWriter::new(file);
-    let result = bitstream::convert(input, from, &mut writer, to).and_then(|info| {
-        writer.flush().map_err(bitstream::Error::Io)?;
+    let result = run(&mut writer).and_then(|info| {
+        writer.flush()?;
         Ok(info)
     });
     // Extract the file without retrying pending writes on a failed conversion.
@@ -110,9 +146,9 @@ fn repack(
     match result {
         Ok(info) => Ok(info),
         Err(error) => {
-            fs::remove_file(output)
-                .map_err(|cleanup| format!("{error}\n{}: {cleanup}", output.display()))?;
-            Err(error.into())
+            fs::remove_file(path)
+                .map_err(|cleanup| format!("{error}\n{}: {cleanup}", path.display()))?;
+            Err(error)
         }
     }
 }

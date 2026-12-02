@@ -27,6 +27,7 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+#[derive(Clone)]
 pub struct Target {
     tail: [f64; MAX_OVERLAP],
     fade_in: usize,

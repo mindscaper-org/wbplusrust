@@ -6,8 +6,8 @@ use wbplusrust::{
     innovation::decode,
 };
 
-fn excitation(mode: u8, fields: [(u16, usize); 4]) -> [i8; 64] {
-    let packet_size = [26, 30, 34, 38, 42][usize::from(mode - 16)];
+fn excitation(mode: u8, fields: impl IntoIterator<Item = (u16, usize)>) -> [i8; 64] {
+    let packet_size = [26, 30, 34, 38, 42, 48, 52, 60][usize::from(mode - 16)];
     let mut storage = vec![0; 2 + 4 * packet_size];
     storage[..2].copy_from_slice(&[mode, 8]);
     let mut offset = 16 + 60;
@@ -69,5 +69,42 @@ fn decodes_three_pulses_in_either_half_or_across_both_halves() {
     assert_eq!(
         pulses(excitation(20, [(0, 13); 4])),
         [(0, 3), (1, 3), (2, 3), (3, 3)]
+    );
+}
+
+#[test]
+fn rejoins_the_high_and_low_parts_of_large_track_indices() {
+    let fields = [
+        (1, 2),
+        (0, 2),
+        (0, 2),
+        (0, 2),
+        (0, 14),
+        (0, 14),
+        (0, 14),
+        (0, 14),
+    ];
+    assert_eq!(
+        pulses(excitation(21, fields)),
+        [(0, 1), (1, 4), (2, 4), (3, 4), (32, 3)]
+    );
+    let fields = [
+        (0, 10),
+        (0, 10),
+        (0, 2),
+        (0, 2),
+        (0, 10),
+        (0, 10),
+        (0, 14),
+        (0, 14),
+    ];
+    assert_eq!(
+        pulses(excitation(22, fields)),
+        [(0, 5), (1, 5), (2, 4), (3, 4)]
+    );
+    let fields = [(0, 11); 8];
+    assert_eq!(
+        pulses(excitation(23, fields)),
+        [(0, 6), (1, 6), (2, 6), (3, 6)]
     );
 }
