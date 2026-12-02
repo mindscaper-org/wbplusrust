@@ -2,7 +2,7 @@
 
 use wbplusrust::{
     bitstream::{Layout, UnitReader},
-    low_band::{Decoder, Error},
+    low_band::{self, Decoder},
 };
 
 fn unit(clock: u8, tcx: bool) -> Vec<u8> {
@@ -36,21 +36,20 @@ fn decodes_core_samples_and_continues_across_modes() {
 }
 
 #[test]
-fn rejects_a_different_clock_before_advancing_state() {
-    let changed = unit(9, false);
-    let frame = UnitReader::new(changed.as_slice(), Layout::Storage)
-        .read_unit()
-        .unwrap()
-        .unwrap();
-    let mut decoder = Decoder::default();
-    assert!(matches!(decoder.decode(&frame), Err(Error::Clock(9))));
-    let bytes = unit(8, false);
-    let frame = UnitReader::new(bytes.as_slice(), Layout::Storage)
-        .read_unit()
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        decoder.decode(&frame).unwrap(),
-        Decoder::default().decode(&frame).unwrap()
-    );
+fn decodes_core_samples_at_each_internal_clock() {
+    let rates = [
+        6400, 7200, 8000, 8533, 9600, 10667, 12000, 12800, 14400, 16000, 17067, 18000, 19200,
+    ];
+    for (index, rate) in (1..=13).zip(rates) {
+        let bytes = unit(index, false);
+        let frame = UnitReader::new(bytes.as_slice(), Layout::Storage)
+            .read_unit()
+            .unwrap()
+            .unwrap();
+        assert_eq!(low_band::sample_rate(&frame), rate);
+        let pcm = Decoder::default().decode(&frame).unwrap();
+        assert_eq!(pcm.len(), 1024);
+        assert!(pcm.iter().all(|sample| sample.is_finite()));
+        assert!(pcm.iter().any(|sample| sample.abs() > 0.00001));
+    }
 }

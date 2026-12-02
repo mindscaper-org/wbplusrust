@@ -2,10 +2,10 @@
 
 An independent Rust implementation of 3GPP AMR-WB+ under AGPL-3.0-only.
 The library handles the raw storage and transport formats and decodes the
-nominal-rate mono core of AMR-WB+. It parses ACELP and TCX parameters,
-decodes the algebraic excitation and spectral codebooks, and synthesizes
-12.8 kHz PCM. Full-band and stereo synthesis, other internal clocks, and
-encoding are in development.
+mono core of AMR-WB+. It parses ACELP and TCX parameters, decodes the
+algebraic excitation and spectral codebooks, and synthesizes PCM at the
+bitstream's core sampling rate. Full-band and stereo synthesis and encoding
+are in development.
 
 Install Rust 1.85 or newer. The first command below reads a transport stream
 written by the reference tools. The second repacks it into the storage layout
@@ -26,10 +26,11 @@ entries. The Rust build includes the shared AMR-WB low-band tables under
 [Apache-2.0](LICENSES/amr-wb-provenance.md). The reference implementation and
 the AMR-WB+ extension tables stay outside the repository.
 
-`decode-core` writes a mono WAV, including when the input carries stereo
-extension data. `decode-core-pcm` is the development import interface for
-Soundscaper. It accepts mono raw transport or storage and writes bounded
-float32 little-endian PCM. Both commands require the nominal internal clock.
+`decode-core` writes a mono WAV at the core sampling rate, including when the
+input carries stereo extension data. It requires a constant rate throughout
+the file. `decode-core-pcm` is Soundscaper's development import interface. It
+accepts mono raw transport or storage at the nominal internal clock and writes
+bounded 12.8 kHz float32 little-endian PCM.
 
 ## Local reference tools
 

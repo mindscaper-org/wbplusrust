@@ -12,6 +12,23 @@ const MAX_PAYLOAD_OCTETS: usize = 80;
 pub const SUPERFRAME_PACKETS: usize = 4;
 pub const CLOCK_HZ: u64 = 45_000_000;
 const NOMINAL_TICKS: u64 = CLOCK_HZ / 50;
+// TS 26.290 Table 24 measures the internal sample clock relative to 25,600 Hz.
+const CLOCK_RATIOS: [(u32, u32); 14] = [
+    (1, 1),
+    (1, 2),
+    (9, 16),
+    (5, 8),
+    (2, 3),
+    (3, 4),
+    (5, 6),
+    (15, 16),
+    (1, 1),
+    (9, 8),
+    (5, 4),
+    (4, 3),
+    (45, 32),
+    (3, 2),
+];
 
 const LEGACY_OCTETS: [u8; 16] = [17, 23, 32, 36, 40, 46, 50, 58, 60, 5, 34, 45, 60, 60, 0, 0];
 const CORE_OCTETS: [u8; 8] = [26, 30, 34, 38, 42, 48, 52, 60];
@@ -195,26 +212,9 @@ impl Header {
     }
 
     fn packet_duration_ticks(self) -> u64 {
-        // Table 24 specifies Fs as a rational multiple of 25,600 Hz.
         // Each transport packet represents 512 samples at Fs.
-        const RATIOS: [(u64, u64); 14] = [
-            (1, 1),
-            (1, 2),
-            (9, 16),
-            (5, 8),
-            (2, 3),
-            (3, 4),
-            (5, 6),
-            (15, 16),
-            (1, 1),
-            (9, 8),
-            (5, 4),
-            (4, 3),
-            (45, 32),
-            (3, 2),
-        ];
-        let (num, den) = RATIOS[usize::from(self.clock)];
-        NOMINAL_TICKS * den / num
+        let (numerator, denominator) = CLOCK_RATIOS[usize::from(self.clock)];
+        NOMINAL_TICKS * u64::from(denominator) / u64::from(numerator)
     }
 }
 
@@ -231,6 +231,10 @@ impl Unit {
 
     pub fn clock_index(&self) -> u8 {
         self.header.clock
+    }
+
+    pub(crate) fn clock_ratio(&self) -> (u32, u32) {
+        CLOCK_RATIOS[usize::from(self.header.clock)]
     }
 
     pub fn packets(&self) -> impl ExactSizeIterator<Item = &[u8]> {

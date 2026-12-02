@@ -140,6 +140,49 @@ fn decodes_the_nominal_core_to_a_mono_wave_file() {
 }
 
 #[test]
+fn writes_a_constant_clock_wave_and_rejects_changes_to_its_rate() {
+    let scratch = Scratch::create("core-wave-clock");
+    let mut bytes = frame();
+    for packet in bytes.chunks_exact_mut(28) {
+        packet[1] = (packet[1] & 0xc0) | 13;
+    }
+    fs::write(scratch.0.join("source.wb+"), &bytes).unwrap();
+    let output = scratch
+        .cli()
+        .args(["decode-core", "transport", "source.wb+", "core.wav"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let wav = fs::read(scratch.0.join("core.wav")).unwrap();
+    assert_eq!(u32::from_le_bytes(wav[24..28].try_into().unwrap()), 19200);
+    assert_eq!(wav.len(), 44 + 1024 * 2);
+
+    let output = scratch
+        .cli()
+        .args(["decode-core-pcm", "source.wb+", "core.pcm", "4096"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("nominal clock"));
+    assert!(!scratch.0.join("core.pcm").exists());
+
+    bytes.extend(frame());
+    fs::write(scratch.0.join("mixed.wb+"), bytes).unwrap();
+    let output = scratch
+        .cli()
+        .args(["decode-core", "transport", "mixed.wb+", "mixed.wav"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("clock changes"));
+    assert!(!scratch.0.join("mixed.wav").exists());
+}
+
+#[test]
 fn decodes_bounded_mono_raw_pcm_in_either_layout() {
     let scratch = Scratch::create("core-pcm");
     let mut transport = frame();

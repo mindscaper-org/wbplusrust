@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! Stateful reconstruction of the nominal-rate AMR-WB+ low-band core.
+//! Stateful reconstruction of the AMR-WB+ low-band core.
 
 use std::fmt;
 
 use crate::{
-    acelp::Excitation,
+    acelp::{Excitation, PitchRange},
     avq,
     bitstream::Unit,
     core::{self, Acelp, Block, Tcx},
@@ -21,9 +21,14 @@ pub const SUPERFRAME_SAMPLES: usize = 1024;
 const PREEMPHASIS: f64 = 0.68;
 const PERCEPTUAL_WEIGHT: f64 = 0.92;
 
+/// Low-band output rate for an extension superframe, rounded to the nearest hertz.
+pub fn sample_rate(unit: &Unit) -> u32 {
+    let (numerator, denominator) = unit.clock_ratio();
+    (SAMPLE_RATE * numerator + denominator / 2) / denominator
+}
+
 #[derive(Debug)]
 pub enum Error {
-    Clock(u8),
     FrameType(u8),
     Parameters(core::Error),
     Spectrum(avq::Error),
@@ -35,10 +40,6 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Clock(clock) => write!(
-                out,
-                "core PCM decoding requires the nominal clock, got {clock}"
-            ),
             Self::FrameType(mode) => write!(out, "frame type {mode} has no AMR-WB+ low-band core"),
             Self::Parameters(error) => error.fmt(out),
             Self::Spectrum(error) => error.fmt(out),
@@ -79,22 +80,20 @@ impl Default for Decoder {
 }
 
 impl Decoder {
-    /// Decodes one complete extension superframe to mono 12.8 kHz core PCM.
+    /// Decodes one complete extension superframe at its mono core sample rate.
     /// Multichannel packets carry the same mono core plus separate stereo data.
     pub fn decode(&mut self, unit: &Unit) -> Result<[f32; SUPERFRAME_SAMPLES], Error> {
-        if !matches!(unit.clock_index(), 0 | 8) {
-            return Err(Error::Clock(unit.clock_index()));
-        }
         let blocks = core::parse(unit)
             .map_err(Error::Parameters)?
             .ok_or(Error::FrameType(unit.mode().number()))?;
         let mut next = self.clone();
         let mut output = [0.0; SUPERFRAME_SAMPLES];
         let mut offset = 0;
+        let pitch_range = PitchRange::at_clock(unit.clock_ratio());
         for block in blocks {
             match block {
                 Block::Acelp(block) => {
-                    next.decode_acelp(&block, &mut output[offset..offset + 256])?;
+                    next.decode_acelp(&block, &mut output[offset..offset + 256], pitch_range)?;
                     offset += 256;
                 }
                 Block::Tcx(block) => {
@@ -120,7 +119,12 @@ impl Decoder {
         Ok(filters)
     }
 
-    fn decode_acelp(&mut self, block: &Acelp<'_>, output: &mut [f32]) -> Result<(), Error> {
+    fn decode_acelp(
+        &mut self,
+        block: &Acelp<'_>,
+        output: &mut [f32],
+        pitch_range: PitchRange,
+    ) -> Result<(), Error> {
         let predictors = self.predictors::<4>(block.isp_indices)?;
         for (index, ((subframe, predictor), destination)) in block
             .subframes
@@ -131,7 +135,12 @@ impl Decoder {
         {
             let excitation = self
                 .acelp
-                .decode(subframe, block.mean_energy_index, index % 2 == 0)
+                .decode(
+                    subframe,
+                    block.mean_energy_index,
+                    index % 2 == 0,
+                    pitch_range,
+                )
                 .ok_or(Error::Excitation)?;
             let filter = Filter::new(predictor);
             for (output, sample) in destination.iter_mut().zip(excitation) {

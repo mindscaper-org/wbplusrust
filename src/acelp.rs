@@ -12,8 +12,33 @@ use crate::{
 // The nominal 12.8 kHz core uses pitch delays from 34 through 231 samples.
 const MIN_PITCH: usize = 34;
 const MAX_PITCH: usize = 231;
+const HALF_SAMPLE_PITCH: usize = 128;
+const INTEGER_PITCH: usize = 160;
 const FIR_LENGTH: usize = 32;
-const HISTORY: usize = MAX_PITCH + FIR_LENGTH;
+const HISTORY: usize = MAX_PITCH + 6 * (MIN_PITCH / 2) + FIR_LENGTH;
+
+#[derive(Clone, Copy)]
+pub(crate) struct PitchRange {
+    minimum: usize,
+    half_sample: usize,
+    maximum: usize,
+}
+
+impl PitchRange {
+    pub(crate) fn at_clock((numerator, denominator): (u32, u32)) -> Self {
+        let minimum =
+            (MIN_PITCH * numerator as usize + denominator as usize / 2) / denominator as usize;
+        // Moving the quarter- and half-sample boundaries in opposite directions
+        // lets the original nine-bit index address the wider range of lags.
+        let half_sample = HALF_SAMPLE_PITCH + MIN_PITCH - minimum;
+        let maximum = MAX_PITCH - 6 * MIN_PITCH + 6 * minimum;
+        Self {
+            minimum,
+            half_sample,
+            maximum,
+        }
+    }
+}
 
 #[derive(Clone)]
 pub(crate) struct Excitation {
@@ -43,8 +68,9 @@ impl Excitation {
         subframe: &Subframe<'_>,
         energy: u8,
         absolute_pitch: bool,
+        range: PitchRange,
     ) -> Option<[f64; SUBFRAME_SAMPLES]> {
-        let pitch = self.pitch(subframe.pitch_index, absolute_pitch);
+        let pitch = self.pitch(subframe.pitch_index, absolute_pitch, range);
         let adaptive = self.adaptive(pitch, subframe.pitch_filter);
         let mut fixed = innovation::decode(subframe.innovation)?.map(f64::from);
         for i in (1..fixed.len()).rev() {
@@ -68,19 +94,23 @@ impl Excitation {
         Some(result)
     }
 
-    fn pitch(&mut self, index: u16, absolute: bool) -> usize {
+    fn pitch(&mut self, index: u16, absolute: bool, range: PitchRange) -> usize {
         let index = usize::from(index);
         let pitch = if absolute {
-            match index {
-                0..376 => MIN_PITCH * 4 + index,
-                376..440 => 128 * 4 + (index - 376) * 2,
-                _ => 160 * 4 + (index - 440) * 4,
+            let half_sample_start = (range.half_sample - range.minimum) * 4;
+            let integer_start = half_sample_start + (INTEGER_PITCH - range.half_sample) * 2;
+            if index < half_sample_start {
+                range.minimum * 4 + index
+            } else if index < integer_start {
+                range.half_sample * 4 + (index - half_sample_start) * 2
+            } else {
+                INTEGER_PITCH * 4 + (index - integer_start) * 4
             }
         } else {
             let start = self
                 .previous_pitch
                 .saturating_sub(8)
-                .clamp(MIN_PITCH, MAX_PITCH - 15);
+                .clamp(range.minimum, range.maximum - 15);
             4 * start + index
         };
         self.previous_pitch = (pitch + 2) / 4;

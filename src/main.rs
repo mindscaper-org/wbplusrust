@@ -117,10 +117,21 @@ fn repack(
 fn decode_core(input: &Path, layout: Layout, output: &Path) -> Result<(), Box<dyn Error>> {
     let mut reader = UnitReader::new(open_input(input)?, layout);
     let mut decoder = low_band::Decoder::default();
+    let mut next = reader.read_unit()?;
+    let sample_rate = next
+        .as_ref()
+        .map_or(low_band::SAMPLE_RATE, low_band::sample_rate);
     with_output(output, |output| {
-        let mut writer = wave::Writer::new(output, low_band::SAMPLE_RATE)?;
-        while let Some(unit) = reader.read_unit()? {
+        let mut writer = wave::Writer::new(output, sample_rate)?;
+        while let Some(unit) = next {
+            if low_band::sample_rate(&unit) != sample_rate {
+                return Err(
+                    "a WAV output requires a fixed sample rate, but the AMR-WB+ clock changes"
+                        .into(),
+                );
+            }
             writer.write_samples(decoder.decode(&unit)?)?;
+            next = reader.read_unit()?;
         }
         writer.finish()?;
         Ok(())

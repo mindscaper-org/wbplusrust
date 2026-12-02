@@ -93,15 +93,27 @@ fn reference_interoperability() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    for (channels, mode) in [(1, 23), (2, 47)] {
-        let input = scratch.0.join(format!("tone-{channels}.wav"));
-        let transport = scratch.0.join(format!("tone-{channels}.wb+"));
-        let storage = scratch.0.join(format!("stored-{channels}.wb+"));
-        let rebuilt = scratch.0.join(format!("rebuilt-{channels}.wb+"));
-        let decoded = scratch.0.join(format!("decoded-{channels}.wav"));
+    for (label, channels, mode, clock_factor, core_rate) in [
+        ("mono", 1, 23, "1.0", 12800),
+        ("stereo", 2, 47, "1.0", 12800),
+        ("faster", 1, 16, "1.25", 16000u32),
+    ] {
+        let input = scratch.0.join(format!("tone-{label}.wav"));
+        let transport = scratch.0.join(format!("tone-{label}.wb+"));
+        let storage = scratch.0.join(format!("stored-{label}.wb+"));
+        let rebuilt = scratch.0.join(format!("rebuilt-{label}.wb+"));
+        let decoded = scratch.0.join(format!("decoded-{label}.wav"));
         fs::write(&input, tone(channels)).unwrap();
         run(Command::new(bin.join("amr-wbplus-encode"))
-            .args(["-mi", &mode.to_string(), "-ff", "raw", "-if"])
+            .args([
+                "-mi",
+                &mode.to_string(),
+                "-isf",
+                clock_factor,
+                "-ff",
+                "raw",
+                "-if",
+            ])
             .arg(input)
             .arg("-of")
             .arg(&transport));
@@ -123,7 +135,7 @@ fn reference_interoperability() {
             decode.arg("-mono");
         }
         run(decode.arg("-if").arg(rebuilt).arg("-of").arg(&decoded));
-        let core_wave = scratch.0.join(format!("core-{channels}.wav"));
+        let core_wave = scratch.0.join(format!("core-{label}.wav"));
         run(Command::new(rust)
             .args(["decode-core", "transport"])
             .arg(&transport)
@@ -131,7 +143,10 @@ fn reference_interoperability() {
         let core = fs::read(core_wave).unwrap();
         assert_eq!(&core[..4], b"RIFF");
         assert_eq!(u16::from_le_bytes(core[22..24].try_into().unwrap()), 1);
-        assert_eq!(u32::from_le_bytes(core[24..28].try_into().unwrap()), 12800);
+        assert_eq!(
+            u32::from_le_bytes(core[24..28].try_into().unwrap()),
+            core_rate
+        );
         assert!(
             core[44..]
                 .chunks_exact(2)

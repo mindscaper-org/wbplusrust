@@ -8,7 +8,7 @@ use std::{
 
 use wbplusrust::{
     bitstream::{self, Layout, UnitReader},
-    low_band::{Decoder, SUPERFRAME_SAMPLES},
+    low_band::{self, Decoder, SUPERFRAME_SAMPLES},
 };
 
 const BYTES_PER_SUPERFRAME: usize = SUPERFRAME_SAMPLES * size_of::<f32>();
@@ -33,6 +33,9 @@ pub(crate) fn decode(
             return Err(
                 "stereo synthesis is unavailable in the mono AMR-WB+ import decoder".into(),
             );
+        }
+        if low_band::sample_rate(&unit) != low_band::SAMPLE_RATE {
+            return Err("the mono AMR-WB+ import decoder requires the nominal clock".into());
         }
         for (sample, destination) in decoder
             .decode(&unit)?
