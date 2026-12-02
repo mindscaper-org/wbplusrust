@@ -1,0 +1,96 @@
+name: Release codec binaries
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.asset }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            asset: linux-x64
+          - runner: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+            asset: linux-arm64
+          - runner: macos-15
+            target: aarch64-apple-darwin
+            asset: mac-arm64
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+            asset: win-x64
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            asset: win-arm64
+    env:
+      RUST_VERSION: '1.85.1'
+      RUST_TARGET: ${{ matrix.target }}
+      ASSET_TARGET: ${{ matrix.asset }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Check release version
+        shell: bash
+        run: |
+          version=$(sed -nE 's/^version = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' Cargo.toml)
+          test -n "$version" && test "$GITHUB_REF_NAME" = "v$version"
+
+      - name: Install the pinned Rust toolchain
+        shell: bash
+        run: rustup toolchain install "$RUST_VERSION" --profile minimal --target "$RUST_TARGET"
+
+      - name: Test and build the decoder
+        shell: bash
+        run: |
+          cargo "+$RUST_VERSION" test --release --locked --offline --target "$RUST_TARGET"
+          cargo "+$RUST_VERSION" build --release --locked --offline --target "$RUST_TARGET"
+
+      - name: Package the binary and license notices
+        shell: bash
+        run: |
+          executable=wbplusrust
+          if [[ "$RUNNER_OS" == Windows ]]; then executable=wbplusrust.exe; fi
+          mkdir release-asset
+          cp "target/$RUST_TARGET/release/$executable" LICENSE release-asset/
+          cp -R LICENSES release-asset/
+          tar -czf "wbplusrust-$ASSET_TARGET.tar.gz" -C release-asset "$executable" LICENSE LICENSES
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: wbplusrust-${{ matrix.asset }}
+          path: wbplusrust-${{ matrix.asset }}.tar.gz
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Publish the tested binaries and checksums
+        working-directory: release-assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum wbplusrust-*.tar.gz > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "wbplusrust $GITHUB_REF_NAME" --prerelease \
+            --notes 'Experimental AMR-WB+ low-band decoder. Download the archive for your platform and check it against SHA256SUMS. The tagged source archives contain the corresponding Rust source and build instructions.' \
+            wbplusrust-*.tar.gz SHA256SUMS

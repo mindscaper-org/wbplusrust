@@ -7,6 +7,13 @@ algebraic excitation and spectral codebooks, and synthesizes PCM at the
 bitstream's core sampling rate. Full-band and stereo synthesis and encoding
 are in development.
 
+The [GitHub releases](https://github.com/mindscaper-org/wbplusrust/releases)
+provide prebuilt binaries for Linux and Windows on x64 and arm64, and for
+macOS on arm64. Verify the archive against `SHA256SUMS` for its exact release
+tag before extracting it. Each archive contains the license and third-party
+notices. The release workflow tests and builds each archive with Rust 1.85.1
+from the tagged source.
+
 Install Rust 1.85 or newer. The first command below reads a transport stream
 written by the reference tools. The second repacks it into the storage layout
 from TS 26.290 §8.3, preserving each packet's payload.
